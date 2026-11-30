@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Price Watch</title>
+<style>
+/* One column, newest first: the top of the page is always the freshest price. Colour says what kind of
+   drop it is (looks wrong, big, worth a look); nothing else on the page uses those three colours. */
+:root {
+  --bg: #f3f5f8; --panel: #ffffff; --ink: #151a20; --soft: #5a6572; --line: #dde3ea;
+  --wrong: #c21843; --wrong-bg: #fde7ed; --big: #8f5200; --big-bg: #ffefcf; --hot: #1c5bb8; --hot-bg: #e4eefc;
+  --ok: #157a3a; --warn-bg: #fff3d6; --warn-ink: #734600; --focus: #1c5bb8;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1318; --panel: #181d24; --ink: #edf0f4; --soft: #98a4b1; --line: #2a323c;
+    --wrong: #ff7394; --wrong-bg: #3b1522; --big: #ffc566; --big-bg: #33270f; --hot: #86b4ff; --hot-bg: #15253f;
+    --ok: #52cc80; --warn-bg: #33270f; --warn-ink: #ffd58a; --focus: #86b4ff;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 var(--sans); }
+main { max-width: 720px; margin: 0 auto; padding: 20px 16px 56px; display: grid; gap: 22px; }
+h1, h2, p, ul { margin: 0; }
+a { color: inherit; }
+a:focus-visible, button:focus-visible, select:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+
+header { display: grid; gap: 8px; }
+h1 { font-size: 24px; letter-spacing: -0.015em; }
+.status { display: flex; gap: 8px; align-items: baseline; font-size: 14px; }
+.dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--soft); transform: translateY(-1px); }
+.dot.ok { background: var(--ok); }
+.dot.late { background: var(--big); }
+.fine { color: var(--soft); font-size: 13px; max-width: 64ch; }
+.notice { background: var(--warn-bg); color: var(--warn-ink); border-radius: 10px; padding: 10px 14px; font-size: 14px; }
+
+.alerts { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; font-size: 13px; color: var(--soft); }
+button, select { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; }
+button { font-weight: 600; cursor: pointer; }
+button:hover { border-color: var(--soft); }
+
+section { display: grid; gap: 10px; }
+h2 { font-size: 16px; display: flex; gap: 8px; align-items: baseline; }
+h2 .count { color: var(--soft); font-weight: 500; font-variant-numeric: tabular-nums; }
+h2 .rule { color: var(--soft); font-weight: 400; font-size: 13px; margin-left: auto; text-align: right; }
+.none { color: var(--soft); font-size: 14px; padding: 2px 0 4px; }
+
+.drops { list-style: none; padding: 0; display: grid; gap: 8px; }
+.drop { position: relative; display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 12px; align-items: start;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px 12px 12px; }
+.drop:hover { border-color: var(--soft); }
+.cut { border-radius: 8px; padding: 9px 0; text-align: center; font-weight: 700; font-size: 17px; letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums; }
+.wrong .cut { background: var(--wrong-bg); color: var(--wrong); }
+.big .cut { background: var(--big-bg); color: var(--big); }
+.hot .cut { background: var(--hot-bg); color: var(--hot); }
+.what { display: grid; gap: 3px; min-width: 0; }
+.money { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; font-variant-numeric: tabular-nums; }
+.money strong { font-size: 20px; letter-spacing: -0.01em; }
+.money s { color: var(--soft); }
+.money .fresh { margin-left: auto; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em;
+  padding: 2px 8px; border-radius: 999px; background: var(--wrong-bg); color: var(--wrong); }
+.name { font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
+.name::after { content: ""; position: absolute; inset: 0; border-radius: 12px; }   /* the whole card opens the product */
+.drop:hover .name { text-decoration: underline; }
+.meta { color: var(--soft); font-size: 13px; }
+.meta a { position: relative; z-index: 1; }                                        /* stays clickable above the card link */
+
+footer { display: grid; gap: 6px; border-top: 1px solid var(--line); padding-top: 14px; }
+@media (max-width: 420px) {
+  .drop { grid-template-columns: 54px minmax(0, 1fr); gap: 10px; padding: 10px 12px 10px 10px; }
+  .cut { font-size: 15px; }
+  h2 { flex-wrap: wrap; }
+  h2 .rule { margin-left: 0; flex-basis: 100%; text-align: left; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Price Watch</h1>
+    <p class="status"><span class="dot" id="dot"></span><span id="status">Waiting for the watcher's first report.</span></p>
+    <p class="notice" id="notice" hidden></p>
+    <div class="alerts" id="alerts" hidden>
+      <button type="button" id="alert-on">Turn on alerts</button>
+      <label for="alert-for">Alert me for</label>
+      <select id="alert-for">
+        <option value="top">mistakes and big drops</option>
+        <option value="all">everything on this page</option>
+      </select>
+      <span id="alert-note"></span>
+    </div>
+  </header>
+
+  <section>
+    <h2>Looks wrong <span class="count" id="n-wrong"></span><span class="rule" id="r-wrong"></span></h2>
+    <ul class="drops" id="wrong"></ul>
+  </section>
+  <section>
+    <h2>Big drops <span class="count" id="n-big"></span><span class="rule" id="r-big"></span></h2>
+    <ul class="drops" id="big"></ul>
+  </section>
+  <section>
+    <h2>Worth a look <span class="count" id="n-hot"></span><span class="rule" id="r-hot"></span></h2>
+    <ul class="drops" id="hot"></ul>
+  </section>
+
+  <footer>
+    <p class="fine" id="how"></p>
+    <p class="fine">Each price is the tracker's record of Amazon's price, not a live check. Open the product to see whether it
+      still holds. A seller can cancel an order placed at a price it got wrong.</p>
+    <p class="fine">Price data: <a href="https://camelcamelcamel.com/top_drops" target="_blank" rel="noopener noreferrer">CamelCamelCamel's
+      price-drop feed</a>. This page reloads its data every minute; there's no need to refresh it.</p>
+  </footer>
+</main>
+
+<script>
+"use strict";
+const EVERY = 60 * 1000;               // how often the data is reloaded
+const JUST = 30 * 60 * 1000;           // a drop this recent is marked "just fell"
+const KINDS = {wrong: "looks wrong", big: "big drop", hot: "worth a look"};
+const EMPTY = {
+  wrong: "Nothing has fallen that far today. That's usual: it happens once or twice a day.",
+  big: "No big drops today.",
+  hot: "Nothing else worth a look right now.",
+};
+const state = {data: null, failed: 0, known: null, unseen: 0};
+const $ = (id) => document.getElementById(id);
+const money = (n) => "$" + Number(n).toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+// Titles and links come from a feed: text is only ever set as text, and a link must point where it should.
+function link(url, hosts) {
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" && hosts.includes(u.hostname) ? u.href : null;
+  } catch (e) { return null; }
+}
+
+function ago(ms) {
+  const min = Math.max(0, Math.floor(ms / 60000));
+  if (min < 1) return "just now";
+  if (min < 90) return min + " min ago";
+  const hours = Math.floor(min / 60);
+  return hours < 48 ? hours + " hr ago" : Math.floor(hours / 24) + " days ago";
+}
+
+function clock(date) {
+  return date.toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
+}
+
+function card(item, now) {
+  const li = el("li", "drop " + (KINDS[item.kind] ? item.kind : "hot"));
+  li.append(el("div", "cut", "−" + Math.round(item.off) + "%"));
+  const what = el("div", "what");
+  const line = el("p", "money");
+  line.append(el("strong", "", money(item.price)), el("s", "", money(item.was)), el("span", "", "save " + money(item.saved)));
+  const age = now - Date.parse(item.fell);
+  if (age < JUST) line.append(el("span", "fresh", "just fell"));
+  const name = el("a", "name", item.title);
+  const href = link(item.url, ["www.amazon.com"]);
+  if (href) { name.href = href; name.target = "_blank"; name.rel = "noopener noreferrer"; }
+  const meta = el("p", "meta", ago(age) + " · " + (item.seller || "Amazon"));
+  const history = link(item.history, ["camelcamelcamel.com"]);
+  if (history) {
+    const a = el("a", "", "price history");
+    a.href = history; a.target = "_blank"; a.rel = "noopener noreferrer";
+    meta.append(" · ", a);
+  }
+  what.append(line, name, meta);
+  li.append(what);
+  return li;
+}
+
+function render() {
+  const d = state.data, now = Date.now();
+  const notice = $("notice");
+  if (!d) {
+    $("status").textContent = state.failed ? "Can't reach the price data. Trying again every minute."
+                                           : "Waiting for the watcher's first report.";
+    return;
+  }
+  const age = now - Date.parse(d.checked);
+  const late = age > Math.max(25, 2.5 * (d.report_minutes || 10)) * 60000;
+  $("dot").className = "dot " + (late || d.trouble || state.failed ? "late" : "ok");
+  $("status").textContent = "Last report " + ago(age) + " (" + clock(new Date(d.checked)) + "). " +
+    d.drops.toLocaleString("en-US") + " Amazon price drops read in the last " + d.hours + " hours.";
+  const warnings = [];
+  if (late) warnings.push("The watcher hasn't reported since " + clock(new Date(d.checked)) +
+    ". It may have stopped, so newer drops won't show here.");
+  if (d.trouble) warnings.push("The watcher is having trouble: " + d.trouble);
+  if (state.failed > 1) warnings.push("This page couldn't reload its data on the last " + state.failed + " tries.");
+  notice.hidden = !warnings.length;
+  notice.textContent = warnings.join(" ");
+
+  for (const kind of Object.keys(KINDS)) {
+    const items = d.items.filter((i) => i.kind === kind);
+    const list = $(kind);
+    list.replaceChildren(...items.map((i) => card(i, now)));
+    if (!items.length) list.append(el("li", "none", EMPTY[kind]));
+    $("n-" + kind).textContent = items.length || "";
+    const rule = (d.rules || {})[kind];
+    $("r-" + kind).textContent = rule ? "fell " + rule[0] + "% or more, and $" + rule[1] + " or more" : "";
+  }
+  const wait = d.wait_minutes == null ? "" :
+    " So far a drop has reached this page a median " + d.wait_minutes + " min after the tracker recorded it (" +
+    d.waits_measured + " measured), plus up to a few minutes for the page to publish.";
+  $("how").textContent = "The watcher reads the newest drops in " + d.departments + " Amazon departments every " +
+    d.watch_minutes + " minutes, and reports here when the list changes and at least every " + d.report_minutes + " minutes." + wait;
+  document.title = (state.unseen ? "(" + state.unseen + ") " : "") + "Price Watch";
+}
+
+// ---- Alerts: a browser notification for each drop that arrives while the page is open.
+function wanted(item) {
+  return item.kind !== "hot" || $("alert-for").value === "all";
+}
+
+function announce(items) {
+  for (const item of items) {
+    if (document.hidden) state.unseen += 1;
+    if (!("Notification" in window) || Notification.permission !== "granted") continue;
+    try {
+      const n = new Notification("−" + Math.round(item.off) + "% " + money(item.price) + " (" + KINDS[item.kind] + ")",
+                                 {body: item.title + "\nwas " + money(item.was), tag: item.id});
+      const href = link(item.url, ["www.amazon.com"]);
+      n.onclick = () => { if (href) window.open(href, "_blank", "noopener"); n.close(); };
+    } catch (e) { /* some browsers only allow notifications from an installed app */ }
+  }
+}
+
+function alertsUi() {
+  if (!("Notification" in window)) return;
+  $("alerts").hidden = false;
+  const p = Notification.permission;
+  $("alert-on").hidden = p !== "default";
+  $("alert-note").textContent = p === "granted" ? "Alerts are on while this page is open."
+    : p === "denied" ? "Alerts are blocked for this page in your browser's settings." : "";
+}
+
+$("alert-on").addEventListener("click", async () => {
+  try { await Notification.requestPermission(); } catch (e) { /* older browsers */ }
+  alertsUi();
+});
+$("alert-for").addEventListener("change", () => {
+  try { localStorage.setItem("alert-for", $("alert-for").value); } catch (e) { /* private window */ }
+});
+try { $("alert-for").value = localStorage.getItem("alert-for") || "top"; } catch (e) { /* private window */ }
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) { state.unseen = 0; render(); }
+});
+
+async function load() {
+  try {
+    const response = await fetch("data.json?t=" + Date.now(), {cache: "no-store"});
+    if (!response.ok) throw new Error(response.status);
+    const data = await response.json();
+    if (!data || !Array.isArray(data.items)) throw new Error("not the watcher's data");
+    const ids = new Set(data.items.map((i) => i.id + "@" + i.fell));
+    if (state.known) announce(data.items.filter((i) => !state.known.has(i.id + "@" + i.fell) && wanted(i)));
+    state.known = ids;
+    state.data = data;
+    state.failed = 0;
+  } catch (e) {
+    state.failed += 1;
+  }
+  render();
+}
+
+alertsUi();
+load();
+setInterval(load, EVERY);
+setInterval(render, 20 * 1000);   // keeps "6 min ago" true between reloads
+</script>
+</body>
+</html>
