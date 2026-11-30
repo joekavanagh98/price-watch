@@ -217,7 +217,7 @@ function render() {
     " So far a drop has reached this page a median " + d.wait_minutes + " min after the tracker recorded it (" +
     d.waits_measured + " measured), plus up to a few minutes for the page to publish.";
   $("how").textContent = "The watcher reads the newest drops in " + d.departments + " Amazon departments every " +
-    d.watch_minutes + " minutes, and reports here when the list changes and at least every " + d.report_minutes + " minutes." + wait;
+    d.watch_minutes + " minutes, and reports here at once when a price looks wrong or a big drop arrives, and otherwise every " + d.report_minutes + " minutes." + wait;
   document.title = (state.unseen ? "(" + state.unseen + ") " : "") + "Price Watch";
 }
 
