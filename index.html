@@ -69,6 +69,11 @@ h2 .rule { color: var(--soft); font-weight: 400; font-size: 13px; margin-left: a
 .name::after { content: ""; position: absolute; inset: 0; border-radius: 12px; }   /* the whole card opens the product */
 .drop:hover .name { text-decoration: underline; }
 .meta { color: var(--soft); font-size: 13px; }
+.proof { color: var(--soft); font-size: 13px; }
+.proof.unproven { color: var(--warn-ink); }
+/* The tracker's own chart: white whatever the theme, since it is an image of a white chart. */
+.chart { display: block; width: 100%; max-width: 520px; height: auto; margin-top: 6px; border-radius: 8px;
+  border: 1px solid var(--line); background: #fff; }
 .meta a { position: relative; z-index: 1; }                                        /* stays clickable above the card link */
 
 footer { display: grid; gap: 6px; border-top: 1px solid var(--line); padding-top: 14px; }
@@ -112,6 +117,7 @@ footer { display: grid; gap: 6px; border-top: 1px solid var(--line); padding-top
 
   <footer>
     <p class="fine" id="how"></p>
+    <p class="fine" id="checked"></p>
     <p class="fine">Each price is the tracker's record of Amazon's price, not a live check. Open the product to see whether it
       still holds. A seller can cancel an order placed at a price it got wrong.</p>
     <p class="fine">Price data: <a href="https://camelcamelcamel.com/top_drops" target="_blank" rel="noopener noreferrer">CamelCamelCamel's
@@ -130,6 +136,7 @@ const EMPTY = {
   hot: "Nothing else worth a look right now.",
 };
 const state = {data: null, failed: 0, known: null, unseen: 0};
+const charts = new Map();              // one chart image per drop, kept between redraws so it is fetched once
 const $ = (id) => document.getElementById(id);
 const money = (n) => "$" + Number(n).toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2});
 
@@ -160,12 +167,52 @@ function clock(date) {
   return date.toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
 }
 
+function span(days) {
+  if (days == null) return "less than a month";
+  if (days >= 350) return "the last year";
+  if (days >= 60) return Math.round(days / 30.44) + " months";
+  const n = Math.round(days);
+  return n + (n === 1 ? " day" : " days");
+}
+
+// What the tracker's chart of the last year says about the old price. The feed's own "old price" is one
+// reading, which can be a spike or the first reading of a product it began following days ago.
+function proof(item) {
+  if (item.check === "ok") {
+    return "Usually " + money(item.usual) + " over " + span(item.days) +
+      (item.been_here ? ". It has been this low before." : item.low ? ". Lowest before this: " + money(item.low) + "." : ".");
+  }
+  if (item.check === "short") {
+    return "The tracker has followed this for " + (item.days == null ? "" : "only ") + span(item.days) +
+      ", so the old price is unproven.";
+  }
+  return item.check === "unread" ? "Its price history couldn't be read: the old price is one reading, unproven."
+                                 : "Price history not checked yet.";
+}
+
+// The tracker's chart of the year, for the two lists short enough to carry one. The address is built here
+// from the product's ID, never taken from the data.
+function chart(item) {
+  if (item.kind === "hot" || !/^[A-Z0-9]{10}$/.test(item.id)) return null;
+  const key = item.id + "@" + item.fell;
+  if (!charts.has(key)) {
+    const img = el("img", "chart");
+    img.alt = "The tracker's chart of Amazon's price for this product over the last year";
+    img.width = 640; img.height = 300; img.loading = "lazy"; img.decoding = "async"; img.referrerPolicy = "no-referrer";
+    img.addEventListener("error", () => { img.hidden = true; });
+    img.src = "https://charts.camelcamelcamel.com/us/" + item.id +
+      "/amazon.png?force=1&zero=1&w=640&h=300&desired=false&legend=0&ilt=1&tp=1y&fo=0&lang=en";
+    charts.set(key, img);
+  }
+  return charts.get(key);
+}
+
 function card(item, now) {
   const li = el("li", "drop " + (KINDS[item.kind] ? item.kind : "hot"));
   li.append(el("div", "cut", "−" + Math.round(item.off) + "%"));
   const what = el("div", "what");
   const line = el("p", "money");
-  line.append(el("strong", "", money(item.price)), el("s", "", money(item.was)), el("span", "", "save " + money(item.saved)));
+  line.append(el("strong", "", money(item.price)), el("s", "", money(item.base || item.was)), el("span", "", "save " + money(item.saved)));
   const age = now - Date.parse(item.fell);
   if (age < JUST) line.append(el("span", "fresh", "just fell"));
   const name = el("a", "name", item.title);
@@ -178,7 +225,9 @@ function card(item, now) {
     a.href = history; a.target = "_blank"; a.rel = "noopener noreferrer";
     meta.append(" · ", a);
   }
-  what.append(line, name, meta);
+  what.append(line, name, el("p", "proof" + (item.check === "ok" ? "" : " unproven"), proof(item)), meta);
+  const picture = chart(item);
+  if (picture) what.append(picture);
   li.append(what);
   return li;
 }
@@ -211,8 +260,14 @@ function render() {
     if (!items.length) list.append(el("li", "none", EMPTY[kind]));
     $("n-" + kind).textContent = items.length || "";
     const rule = (d.rules || {})[kind];
-    $("r-" + kind).textContent = rule ? "fell " + rule[0] + "% or more, and $" + rule[1] + " or more" : "";
+    $("r-" + kind).textContent = rule ? "at least " + rule[0] + "% and $" + rule[1] + " under its usual price" : "";
   }
+  const shown = new Set(d.items.map((i) => i.id + "@" + i.fell));
+  for (const key of charts.keys()) if (!shown.has(key)) charts.delete(key);
+  $("checked").textContent = "The feed gives each drop one old price: the tracker's reading before it, which can be a " +
+    "short spike. So each drop here is measured from what the product usually cost over the last year on the tracker's " +
+    "own chart, or from that last reading when it was lower. A product the tracker has followed for less than " +
+    (d.min_history_days || 14) + " days is never listed as a mistake or a big drop.";
   const wait = d.wait_minutes == null ? "" :
     " So far a drop has reached this page a median " + d.wait_minutes + " min after the tracker recorded it (" +
     d.waits_measured + " measured), plus up to a few minutes for the page to publish.";
@@ -232,7 +287,7 @@ function announce(items) {
     if (!("Notification" in window) || Notification.permission !== "granted") continue;
     try {
       const n = new Notification("−" + Math.round(item.off) + "% " + money(item.price) + " (" + KINDS[item.kind] + ")",
-                                 {body: item.title + "\nwas " + money(item.was), tag: item.id});
+                                 {body: item.title + "\nwas " + money(item.base || item.was), tag: item.id});
       const href = link(item.url, ["www.amazon.com"]);
       n.onclick = () => { if (href) window.open(href, "_blank", "noopener"); n.close(); };
     } catch (e) { /* some browsers only allow notifications from an installed app */ }
