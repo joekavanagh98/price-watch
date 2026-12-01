@@ -179,8 +179,10 @@ function span(days) {
 // reading, which can be a spike or the first reading of a product it began following days ago.
 function proof(item) {
   if (item.check === "ok") {
-    return "Usually " + money(item.usual) + " over " + span(item.days) +
-      (item.been_here ? ". It has been this low before." : item.low ? ". Lowest before this: " + money(item.low) + "." : ".");
+    const others = item.others && item.others < Math.min(item.was, item.usual)
+      ? " Other sellers on Amazon usually had it at " + money(item.others) + "." : "";
+    return "Usually " + money(item.usual) + " from Amazon over " + span(item.days) +
+      (item.been_here ? ". It has been this low before." : item.low ? ". Lowest before this: " + money(item.low) + "." : ".") + others;
   }
   if (item.check === "short") {
     return "The tracker has followed this for " + (item.days == null ? "" : "only ") + span(item.days) +
@@ -197,11 +199,11 @@ function chart(item) {
   const key = item.id + "@" + item.fell;
   if (!charts.has(key)) {
     const img = el("img", "chart");
-    img.alt = "The tracker's chart of Amazon's price for this product over the last year";
+    img.alt = "The tracker's chart for this product over the last year: Amazon's price in green, other sellers' in blue";
     img.width = 640; img.height = 300; img.loading = "lazy"; img.decoding = "async"; img.referrerPolicy = "no-referrer";
     img.addEventListener("error", () => { img.hidden = true; });
     img.src = "https://charts.camelcamelcamel.com/us/" + item.id +
-      "/amazon.png?force=1&zero=1&w=640&h=300&desired=false&legend=0&ilt=1&tp=1y&fo=0&lang=en";
+      "/amazon-new.png?force=1&zero=1&w=640&h=300&desired=false&legend=0&ilt=1&tp=1y&fo=0&lang=en";
     charts.set(key, img);
   }
   return charts.get(key);
@@ -266,8 +268,9 @@ function render() {
   for (const key of charts.keys()) if (!shown.has(key)) charts.delete(key);
   $("checked").textContent = "The feed gives each drop one old price: the tracker's reading before it, which can be a " +
     "short spike. So each drop here is measured from what the product usually cost over the last year on the tracker's " +
-    "own chart, or from that last reading when it was lower. A product the tracker has followed for less than " +
-    (d.min_history_days || 14) + " days is never listed as a mistake or a big drop.";
+    "own chart: from Amazon, or from other sellers on Amazon when they usually asked less. A product the tracker has " +
+    "followed for less than " + (d.min_history_days || 14) + " days is never listed as a mistake or a big drop. " +
+    "None of this says the price is still there: only opening the product does.";
   const wait = d.wait_minutes == null ? "" :
     " So far a drop has reached this page a median " + d.wait_minutes + " min after the tracker recorded it (" +
     d.waits_measured + " measured), plus up to a few minutes for the page to publish.";
